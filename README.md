@@ -1,4 +1,4 @@
-# Query Pulse Practice
+# Query Pulse
 
 Practice SQL and Linux/DevOps on your phone, straight from the Instagram bio link.
 Everything runs **in the browser**: SQL uses [sql.js](https://sql.js.org) (SQLite
