@@ -315,7 +315,9 @@ def render(lang, kind):
     OUT.mkdir(exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="qp-promo-"))
 
-    cta = lambda *a: scene_cta(*a, kind=kind)
+    # Stories posted through the API can't carry a link sticker, so they point to the bio like the Reel.
+    cta_kind = "reel" if kind == "story" else kind
+    cta = lambda *a: scene_cta(*a, kind=cta_kind)
     if kind == "story":
         plan = [("hook", scene_hook, 2.4, None), ("sql", scene_sql, 4.6, None), ("term", scene_term, 4.2, None), ("cta", cta, 3.8, None)]
     else:
