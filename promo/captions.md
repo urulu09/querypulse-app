@@ -30,7 +30,7 @@ Think you know SQL? 🧠 Prove it 👇
 
 Post from the Instagram app and add a **Link sticker** in the empty box under the arrow:
 - ES: `https://urulu09.github.io/querypulse-app/?utm_source=ig_story_es` — sticker text: `Practica SQL`
-- EN: `https://urulu09.github.io/querypulse-app/?utm_source=ig_story_en` — sticker text: `Practice SQL`
+- EN: `https://urulu09.github.io/querypulse-app/?lang=en&utm_source=ig_story_en` — sticker text: `Practice SQL`
 
 ## YouTube Short — ES channel (`out/short_es.mp4`)
 
@@ -49,7 +49,7 @@ Title: Think you know SQL? Test yourself free on your phone #shorts
 
 Description:
 20 SQL challenges + a Linux terminal simulator. Free, no sign-up.
-👉 https://urulu09.github.io/querypulse-app/?utm_source=youtube_en
+👉 https://urulu09.github.io/querypulse-app/?lang=en&utm_source=youtube_en
 
 Music: Champion - Telecasted (YouTube Audio Library)
 #sql #devops #linux #coding #shorts

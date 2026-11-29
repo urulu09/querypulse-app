@@ -16,6 +16,11 @@ function load() {
   return { sql: {}, term: {}, drafts: {}, lang: 'es' };
 }
 const state = load();
+// ?lang=en / ?lang=es in the link (e.g. from the English Instagram) picks the language.
+try {
+  const qLang = new URLSearchParams(location.search).get('lang');
+  if (qLang === 'en' || qLang === 'es') state.lang = qLang;
+} catch {}
 function save() {
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
