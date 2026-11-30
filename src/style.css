@@ -155,3 +155,7 @@ td.null { color: var(--dim); font-style: italic; }
 footer { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--line); text-align: center; color: var(--dim); font-size: 0.82rem; }
 footer .ig { display: block; padding: 12px; border-radius: 12px; background: linear-gradient(135deg, #2b1f4d, #4a1d3f); color: #fff; margin-bottom: 10px; }
 footer .ig b { color: #fbcfe8; }
+
+.follow-cta { margin-top: 14px; padding: 14px; border-radius: 12px; background: linear-gradient(135deg, #2b1f4d, #4a1d3f); color: #fff; }
+.follow-cta p { margin: 6px 0 12px; color: #e9d5ff; font-size: 0.92rem; }
+.follow-cta .ig-btn { display: block; text-align: center; padding: 11px; border-radius: 10px; background: linear-gradient(90deg, #f58529, #dd2a7b, #8134af); color: #fff; font-weight: 700; text-decoration: none; }

@@ -37,13 +37,32 @@ const $ = (sel, root = document) => root.querySelector(sel);
 let SQL = null;
 const sqlReady = initSqlJs({ locateFile: () => wasmUrl }).then((s) => (SQL = s));
 
+// ---------- follow CTA ----------
+// Shown after a first-time solve / completed scenario, until the viewer taps it once.
+const igHandle = () => (state.lang === 'es' ? 'querypulse.es' : 'querypulse');
+function followCard() {
+  if (state.followed) return '';
+  const h = igHandle();
+  return `<div class="follow-cta">
+    <b>${t().followTitle}</b>
+    <p>${t().followBody}</p>
+    <a class="ig-btn" data-follow href="https://www.instagram.com/${h}/" target="_blank" rel="noopener">${t().followBtn(h)}</a>
+  </div>`;
+}
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-follow], footer .ig')) {
+    state.followed = Date.now();
+    save();
+  }
+});
+
 // ---------- layout ----------
 const app = document.getElementById('app');
 
 function shell(tab, body) {
   const done = Object.keys(state.sql).length + Object.keys(state.term).length;
   const total = CHALLENGES.length + SCENARIOS.length;
-  const ig = state.lang === 'es' ? 'querypulse.es' : 'querypulse';
+  const ig = igHandle();
   app.innerHTML = `
     <header class="top">
       <a class="brand" href="#/${tab}" aria-label="Query Pulse">
@@ -175,7 +194,8 @@ async function sqlDetail(id) {
         state.sql[c.id] = Date.now();
         save();
         out.innerHTML = `<div class="verdict good">✓ ${t().correct}</div>${table(actual)}
-          ${next ? `<a class="primary block" href="#/sql/${next.id}">${t().next}</a>` : ''}`;
+          ${next ? `<a class="primary block" href="#/sql/${next.id}">${t().next}</a>` : ''}
+          ${first ? followCard() : ''}`;
         if (first) shellCounters();
       } else {
         const r = t().reasons[verdict.reason];
@@ -261,7 +281,8 @@ function termDetail(id) {
     <div class="keys" aria-label="${t().shortcutsLabel}">
       ${['-', '/', '|', '.', '~', '*', ';', '↑'].map((k) => `<button type="button" data-k="${k}">${k}</button>`).join('')}
       <button type="button" data-k="hint" class="wide">hint</button>
-    </div>`,
+    </div>
+    <div id="cta"></div>`,
   );
 
   const screen = $('#screen');
@@ -288,6 +309,7 @@ function termDetail(id) {
     if (r.out) lines.push({ text: r.out });
     if (r.completed) {
       lines.push({ text: t().termDone, cls: 'good' });
+      if (!state.term[id]) $('#cta').innerHTML = followCard();
       state.term[id] = Date.now();
       save();
       shellCounters();
