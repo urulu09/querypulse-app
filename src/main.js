@@ -5,6 +5,8 @@ import { SCENARIOS } from './data/scenarios.js';
 import { checkChallenge, runQuery, describeSchema } from './check.js';
 import { createSession } from './terminal.js';
 import { STRINGS } from './i18n.js';
+import { today, isDaily, dayKey, streak, squares } from './daily.js';
+import { drawCard, shareText, shareCard, downloadCard } from './share.js';
 
 // ---------- storage (localStorage can throw in private mode / in-app browsers) ----------
 const KEY = 'qp:v1';
@@ -16,6 +18,7 @@ function load() {
   return { sql: {}, term: {}, drafts: {}, lang: 'es' };
 }
 const state = load();
+state.daily ??= {};
 // ?lang=en / ?lang=es in the link (e.g. from the English Instagram) picks the language.
 try {
   const qLang = new URLSearchParams(location.search).get('lang');
@@ -55,6 +58,52 @@ document.addEventListener('click', (e) => {
     save();
   }
 });
+
+// ---------- daily challenge ----------
+function dailyRec(key = dayKey()) {
+  return (state.daily[key] ??= { tries: 0 });
+}
+function dailyBanner() {
+  const d = today();
+  const rec = state.daily[d.key];
+  const st = streak(state.daily);
+  return `<a class="daily ${rec?.solved ? 'done' : ''}" href="#/${d.kind}/${d.id}">
+    <span class="dn">⭐ ${t().dailyTitle} #${d.n}</span>
+    <b>${esc(L(d.title))}</b>
+    <small>${rec?.solved ? `✅ ${t().dailyDone}` : t().dailyOpen}${st ? ` · 🔥 ${st}` : ''}</small>
+  </a>`;
+}
+function appUrl() {
+  const base = `${location.origin}${location.pathname}`;
+  return state.lang === 'en' ? `${base}?lang=en` : base;
+}
+function shareBlock() {
+  return `<div class="share" id="share">
+    <b>${t().shareTitle}</b>
+    <p>${t().shareHint(igHandle())}</p>
+    <img id="cardPrev" alt="" />
+    <button class="primary block" id="shareBtn">${t().shareBtn}</button>
+    <div class="row"><button id="dlBtn">${t().downloadBtn}</button><button id="copyBtn">${t().copyBtn}</button></div>
+  </div>`;
+}
+async function wireShare(title) {
+  const d = today();
+  const rec = state.daily[d.key];
+  const info = { n: d.n, title, tries: rec.tries, streak: streak(state.daily), handle: igHandle(), url: appUrl(), s: t() };
+  const blob = await drawCard(info);
+  const prev = $('#cardPrev');
+  if (!prev) return;
+  prev.src = URL.createObjectURL(blob);
+  const text = shareText({ ...info, squares: squares(rec.tries) });
+  $('#shareBtn').onclick = () => shareCard(blob, text, d.n);
+  $('#dlBtn').onclick = () => downloadCard(blob, d.n);
+  $('#copyBtn').onclick = async (e) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      e.target.textContent = t().copied;
+    } catch {}
+  };
+}
 
 // ---------- layout ----------
 const app = document.getElementById('app');
@@ -97,6 +146,7 @@ function shell(tab, body) {
     state.sql = {};
     state.term = {};
     state.drafts = {};
+    state.daily = {};
     save();
     route();
   });
@@ -104,7 +154,7 @@ function shell(tab, body) {
 
 // ---------- SQL ----------
 function sqlList() {
-  let html = `<p class="lead">${t().tagline}</p>`;
+  let html = `<p class="lead">${t().tagline}</p>${dailyBanner()}`;
   for (const lvl of [1, 2, 3]) {
     const items = CHALLENGES.map((c, i) => ({ c, i })).filter(({ c }) => c.level === lvl);
     html += `<h2 class="lvl">${t().levels[lvl]}</h2><ol class="cards">`;
@@ -142,7 +192,8 @@ async function sqlDetail(id) {
     'sql',
     `<a class="back" href="#/sql">${t().back}</a>
     <div class="head"><span class="pill">${idx + 1}/${CHALLENGES.length} · ${t().levels[c.level]}</span>
-      ${state.sql[c.id] ? `<span class="pill ok">✓ ${t().solved}</span>` : ''}</div>
+      ${state.sql[c.id] ? `<span class="pill ok">✓ ${t().solved}</span>` : ''}
+      ${isDaily('sql', c.id) ? `<span class="pill star">⭐ ${t().dailyTitle} #${today().n}</span>` : ''}</div>
     <h1>${esc(L(c.title))}</h1>
     <section class="task"><h3>${t().task}</h3><p>${esc(L(c.task))}</p></section>
     <details class="schema"><summary>${t().schema} · <code>${c.schema}</code></summary><div id="schema">${t().loading}</div></details>
@@ -189,13 +240,21 @@ async function sqlDetail(id) {
     await sqlReady;
     try {
       const { actual, expected, verdict } = checkChallenge(SQL, c, ta.value);
+      const daily = isDaily('sql', c.id) && !dailyRec().solved;
+      if (daily) {
+        dailyRec().tries++;
+        if (verdict.ok) dailyRec().solved = Date.now();
+        save();
+      }
       if (verdict.ok) {
         const first = !state.sql[c.id];
         state.sql[c.id] = Date.now();
         save();
         out.innerHTML = `<div class="verdict good">✓ ${t().correct}</div>${table(actual)}
           ${next ? `<a class="primary block" href="#/sql/${next.id}">${t().next}</a>` : ''}
+          ${daily ? shareBlock() : ''}
           ${first ? followCard() : ''}`;
+        if (daily) wireShare(L(c.title));
         if (first) shellCounters();
       } else {
         const r = t().reasons[verdict.reason];
@@ -246,7 +305,7 @@ function formatSql(sql) {
 
 // ---------- Terminal ----------
 function termList() {
-  let html = `<p class="lead">${t().termIntro}</p><ol class="cards">`;
+  let html = `<p class="lead">${t().termIntro}</p>${dailyBanner()}<ol class="cards">`;
   SCENARIOS.forEach((s, i) => {
     const ok = state.term[s.id];
     html += `<li><a href="#/term/${s.id}" class="card ${ok ? 'ok' : ''}">
@@ -270,6 +329,7 @@ function termDetail(id) {
   shell(
     'term',
     `<a class="back" href="#/term">${t().back}</a>
+    ${isDaily('term', id) ? `<span class="pill star">⭐ ${t().dailyTitle} #${today().n}</span>` : ''}
     <h1>${esc(L(sc.title))}</h1>
     <p class="lead">${esc(L(sc.intro))}</p>
     <ol class="steps" id="steps"></ol>
@@ -305,11 +365,22 @@ function termDetail(id) {
     input.value = '';
     lines.push({ text: `${sess.prompt()} ${cmd}`, cls: 'cmd' });
     const r = sess.run(cmd, state.lang);
+    const daily = isDaily('term', id) && !dailyRec().solved;
+    if (daily && !r.advanced && !/^(help|hint|clear|reset|ls|cat|pwd|cd|history|whoami)\b/.test(cmd.trim())) {
+      dailyRec().tries++; // a command that did not move the scenario forward counts as a miss
+      save();
+    }
     if (r.clear) lines.length = 0;
     if (r.out) lines.push({ text: r.out });
     if (r.completed) {
       lines.push({ text: t().termDone, cls: 'good' });
-      if (!state.term[id]) $('#cta').innerHTML = followCard();
+      if (daily) {
+        dailyRec().tries++; // the solving command
+        dailyRec().solved = Date.now();
+        save();
+        $('#cta').innerHTML = shareBlock() + (state.term[id] ? '' : followCard());
+        wireShare(L(sc.title));
+      } else if (!state.term[id]) $('#cta').innerHTML = followCard();
       state.term[id] = Date.now();
       save();
       shellCounters();
