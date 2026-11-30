@@ -16,6 +16,42 @@ const PS = (miner) =>
 const NGINX_CONF = (fixed) =>
   `server {\n    server_name querypulse.local;\n    listen 80${fixed ? ';' : ''}\n    root /var/www/html;\n    location / {\n        try_files $uri $uri/ =404;\n    }\n}`;
 
+const SERVICE_API = (fixed) =>
+  `ID:             w8k2p1x9c3d4\nName:           api\nService Mode:   Replicated\n Replicas:      2\nContainerSpec:\n Image:         querypulse/api:2.3\n Env:           NODE_ENV=production DB_HOST=db${fixed ? '' : ' DB_PASSWORD=s3cr3t-Pa55'}` +
+  (fixed ? '\nSecrets:\n Target:        db_password\n  Source:       db_password' : '');
+
+const DB_INSPECT = (fixed, lang) =>
+  `[\n  {\n    "Name": "/db",\n    "Config": { "Image": "postgres:16" },\n    "Mounts": ${
+    fixed
+      ? '[\n      {\n        "Type": "volume",\n        "Name": "pgdata",\n        "Destination": "/var/lib/postgresql/data"\n      }\n    ]'
+      : '[]'
+  }\n  }\n]` +
+  (fixed
+    ? ''
+    : lang === 'es'
+      ? '\n(Mounts vacío: los datos viven dentro del contenedor y se borran con él)'
+      : '\n(Empty Mounts: the data lives inside the container and is deleted with it)');
+
+const VOLUME_INSPECT =
+  '[\n  {\n    "Driver": "local",\n    "Mountpoint": "/var/lib/docker/volumes/pgdata/_data",\n    "Name": "pgdata",\n    "Scope": "local"\n  }\n]';
+
+const GIT_LOG = (fixed) =>
+  (fixed
+    ? 'b5f8a21 (HEAD -> main) Payments: retry on timeout\n9d02c7e Payments: add /pay endpoint\n63aa4f0 Payments: add Stripe client\n4e1d2c9 Update README'
+    : '4e1d2c9 (HEAD -> main) Update README') + '\na77f0b1 Add healthcheck endpoint\n19c3e5d Initial commit';
+
+const GIT_REFLOG = (fixed) =>
+  (fixed ? 'b5f8a21 (HEAD -> main) HEAD@{0}: reset: moving to b5f8a21\n' : '') +
+  [
+    `4e1d2c9${fixed ? '' : ' (HEAD -> main)'} HEAD@{0}: reset: moving to HEAD~3`,
+    'b5f8a21 HEAD@{1}: commit: Payments: retry on timeout',
+    '9d02c7e HEAD@{2}: commit: Payments: add /pay endpoint',
+    '63aa4f0 HEAD@{3}: commit: Payments: add Stripe client',
+    '4e1d2c9 HEAD@{4}: commit: Update README',
+  ]
+    .map((l, i) => (fixed ? l.replace(/HEAD@\{(\d)\}/, (_, n) => `HEAD@{${+n + 1}}`) : l))
+    .join('\n');
+
 export const SCENARIOS = [
   {
     id: 'disk-full',
@@ -326,5 +362,237 @@ export const SCENARIOS = [
       },
     ],
     solution: ['docker ps -a', 'docker logs api', 'lsof -i :8080', 'kill 777', 'docker start api'],
+  },
+
+  {
+    id: 'docker-secret',
+    host: 'swarm-01',
+    title: { es: 'Contraseña en variables de entorno', en: 'Password in environment variables' },
+    intro: {
+      es: 'Auditoría de seguridad: la contraseña de la base de datos del servicio «api» está en una variable de entorno, visible para cualquiera que haga docker inspect. Muévela a un Docker secret.',
+      en: 'Security audit: the database password of the "api" service sits in an environment variable, visible to anyone who runs docker inspect. Move it into a Docker secret.',
+    },
+    files: { '/root/db_password.txt': 's3cr3t-Pa55' },
+    steps: [
+      {
+        goal: { es: 'Inspecciona el servicio api y mira sus variables de entorno.', en: 'Inspect the api service and look at its environment variables.' },
+        hint: { es: 'docker service inspect --pretty api', en: 'docker service inspect --pretty api' },
+        accept: [r('docker service inspect( --pretty)? api')],
+        out: (c) => SERVICE_API(c.step >= 3),
+      },
+      {
+        goal: { es: 'Crea un secret llamado db_password a partir de /root/db_password.txt.', en: 'Create a secret called db_password from /root/db_password.txt.' },
+        hint: { es: 'docker secret create db_password /root/db_password.txt', en: 'docker secret create db_password /root/db_password.txt' },
+        accept: [
+          r('docker secret create db_password (/root/)?db_password\\.txt'),
+          r('(cat (/root/)?db_password\\.txt|printf \\S+|echo (-n )?\\S+) \\| docker secret create db_password -'),
+        ],
+        out: 'k3x9w2q8v1m7c5r0t4y6u2i8o',
+      },
+      {
+        goal: { es: 'Actualiza el servicio: añade el secret y quita la variable DB_PASSWORD.', en: 'Update the service: add the secret and remove the DB_PASSWORD variable.' },
+        hint: {
+          es: 'docker service update --secret-add db_password --env-rm DB_PASSWORD api',
+          en: 'docker service update --secret-add db_password --env-rm DB_PASSWORD api',
+        },
+        accept: [r('docker service update (?=.*--secret-add (source=)?db_password\\b)(?=.*--env-rm DB_PASSWORD\\b).* api')],
+        out: {
+          es: 'api\noverall progress: 2 out of 2 tasks\n1/2: running   [==================================================>]\n2/2: running   [==================================================>]\nverify: Service converged\n\n(simulado) La app ahora lee la contraseña del archivo /run/secrets/db_password.',
+          en: 'api\noverall progress: 2 out of 2 tasks\n1/2: running   [==================================================>]\n2/2: running   [==================================================>]\nverify: Service converged\n\n(simulated) The app now reads the password from the file /run/secrets/db_password.',
+        },
+      },
+      {
+        goal: { es: 'Verifica: la contraseña ya no aparece en Env y el secret está montado.', en: 'Verify: the password is gone from Env and the secret is mounted.' },
+        hint: { es: 'docker service inspect --pretty api', en: 'docker service inspect --pretty api' },
+        accept: [r('docker service inspect( --pretty)? api')],
+        out: SERVICE_API(true),
+      },
+    ],
+    commands: [
+      {
+        re: /^(sudo )?docker service update .*--secret-add .* api$/,
+        out: (c) =>
+          c.step < 2
+            ? 'Error response from daemon: secret not found: db_password'
+            : {
+                es: '(simulado) El secret se añadiría, pero DB_PASSWORD seguiría visible en Env.\nQuítala en el mismo comando con --env-rm DB_PASSWORD.',
+                en: '(simulated) The secret would be added, but DB_PASSWORD would still be visible in Env.\nRemove it in the same command with --env-rm DB_PASSWORD.',
+              }[c.lang] ?? '',
+      },
+      {
+        re: /^(sudo )?docker secret (ls|list)$/,
+        out: (c) =>
+          'ID                          NAME          CREATED' +
+          (c.step >= 2 ? '\nk3x9w2q8v1m7c5r0t4y6u2i8o   db_password   About a minute ago' : ''),
+      },
+      {
+        re: /^(sudo )?docker service (ls|list)$/,
+        out: 'ID             NAME   MODE         REPLICAS   IMAGE\nw8k2p1x9c3d4   api    replicated   2/2        querypulse/api:2.3',
+      },
+    ],
+    solution: [
+      'docker service inspect --pretty api',
+      'docker secret create db_password /root/db_password.txt',
+      'docker service update --secret-add db_password --env-rm DB_PASSWORD api',
+      'docker service inspect --pretty api',
+    ],
+  },
+
+  {
+    id: 'docker-volume',
+    host: 'staging-01',
+    title: { es: 'Base de datos que pierde los datos', en: 'Database that loses its data' },
+    intro: {
+      es: 'En staging, Postgres pierde todos los datos cada vez que se recrea el contenedor «db». Descubre por qué y arréglalo con un volumen.',
+      en: 'On staging, Postgres loses all its data every time the "db" container is recreated. Find out why and fix it with a volume.',
+    },
+    steps: [
+      {
+        goal: { es: 'Inspecciona el contenedor db y mira sus Mounts.', en: 'Inspect the db container and look at its Mounts.' },
+        hint: { es: 'docker inspect db', en: 'docker inspect db' },
+        accept: [r('docker (container )?inspect( .*)? db')],
+        out: (c) => DB_INSPECT(c.step >= 4, c.lang),
+      },
+      {
+        goal: { es: 'Crea un volumen con nombre: pgdata.', en: 'Create a named volume: pgdata.' },
+        hint: { es: 'docker volume create pgdata', en: 'docker volume create pgdata' },
+        accept: [r('docker volume create pgdata')],
+        out: 'pgdata',
+      },
+      {
+        goal: {
+          es: 'Elimina el contenedor actual (es staging: sus datos ya se perdían en cada deploy).',
+          en: 'Remove the current container (it is staging: its data was lost on every deploy anyway).',
+        },
+        hint: { es: 'docker rm -f db', en: 'docker rm -f db' },
+        accept: [r('docker (container )?rm (-f|--force) db'), r('docker stop db && docker rm db')],
+        out: 'db',
+      },
+      {
+        goal: {
+          es: 'Arranca db de nuevo montando pgdata en /var/lib/postgresql/data.',
+          en: 'Start db again with pgdata mounted at /var/lib/postgresql/data.',
+        },
+        hint: {
+          es: 'docker run -d --name db -v pgdata:/var/lib/postgresql/data postgres:16',
+          en: 'docker run -d --name db -v pgdata:/var/lib/postgresql/data postgres:16',
+        },
+        accept: [
+          r(
+            'docker (container )?run (?=.*--name[ =]db )(?=.*((-v|--volume)[ =]pgdata:/var/lib/postgresql/data(/| |$)|--mount (type=volume,)?(source|src)=pgdata,(target|dst|destination)=/var/lib/postgresql/data))(?=.*postgres(:\\S+)?$).*',
+          ),
+        ],
+        out: 'e41b7c9d02f3a8b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2',
+      },
+      {
+        goal: { es: 'Verifica que db usa ahora el volumen pgdata.', en: 'Verify that db now uses the pgdata volume.' },
+        hint: { es: 'docker inspect db', en: 'docker inspect db' },
+        accept: [r('docker (container )?inspect( .*)? db'), r('docker volume inspect pgdata')],
+        out: (c) => (c.cmd.includes('volume') ? VOLUME_INSPECT : DB_INSPECT(true, c.lang)),
+      },
+    ],
+    commands: [
+      {
+        re: /^(sudo )?docker (container )?run .*--name[ =]db\b.*$/,
+        out: (c) =>
+          c.step < 3
+            ? 'docker: Error response from daemon: Conflict. The container name "/db" is already in use by container "a3f9c2e1b7d4".\nYou have to remove (or rename) that container to be able to reuse that name.'
+            : {
+                es: '(simulado) Sin -v pgdata:/var/lib/postgresql/data los datos volverían a vivir dentro del contenedor.',
+                en: '(simulated) Without -v pgdata:/var/lib/postgresql/data the data would live inside the container again.',
+              }[c.lang] ?? '',
+      },
+      {
+        re: /^(sudo )?docker (container )?rm db$/,
+        out: 'Error response from daemon: You cannot remove a running container a3f9c2e1b7d4. Stop the container before attempting removal or force remove',
+      },
+      {
+        re: /^(sudo )?docker stop db$/,
+        out: {
+          es: 'db\n(simulado) Para este paso, elimínalo en un solo comando: docker rm -f db',
+          en: 'db\n(simulated) For this step, remove it in one command: docker rm -f db',
+        },
+      },
+      { re: /^(sudo )?docker volume (ls|list)$/, out: (c) => 'DRIVER    VOLUME NAME' + (c.step >= 2 ? '\nlocal     pgdata' : '') },
+      { re: /^(sudo )?docker volume inspect pgdata$/, out: (c) => (c.step >= 2 ? VOLUME_INSPECT : 'Error: No such volume: pgdata') },
+      {
+        re: /^(sudo )?docker (ps|container ls)( -a| --all)?$/,
+        out: (c) =>
+          'CONTAINER ID   IMAGE         STATUS          NAMES\n' +
+          (c.step === 3 ? '' : `${c.step >= 4 ? 'e41b7c9d02f3   postgres:16   Up 5 seconds    ' : 'a3f9c2e1b7d4   postgres:16   Up 3 hours      '}db`),
+      },
+    ],
+    solution: [
+      'docker inspect db',
+      'docker volume create pgdata',
+      'docker rm -f db',
+      'docker run -d --name db -v pgdata:/var/lib/postgresql/data postgres:16',
+      'docker inspect db',
+    ],
+  },
+
+  {
+    id: 'git-reflog',
+    host: 'laptop',
+    user: 'dev',
+    cwd: '/root/api',
+    title: { es: 'Commits perdidos tras git reset --hard', en: 'Commits lost after git reset --hard' },
+    intro: {
+      es: 'Ayer hiciste git reset --hard HEAD~3 por error y desaparecieron tres commits con el nuevo endpoint de pagos. Nunca hiciste push. Recupéralos.',
+      en: 'Yesterday you ran git reset --hard HEAD~3 by mistake and three commits with the new payments endpoint vanished. You never pushed. Get them back.',
+    },
+    files: { '/root/api/README.md': '# api\n\nQuery Pulse API', '/root/api/server.js': 'require("./app").listen(8080);' },
+    steps: [
+      {
+        goal: { es: 'Mira el historial actual de la rama.', en: 'Look at the current branch history.' },
+        hint: { es: 'git log --oneline', en: 'git log --oneline' },
+        accept: [r('git log( \\S+)*')],
+        out: (c) => GIT_LOG(c.step >= 3),
+      },
+      {
+        goal: { es: 'Busca en el reflog dónde estaba HEAD antes del reset.', en: 'Find in the reflog where HEAD was before the reset.' },
+        hint: { es: 'git reflog', en: 'git reflog' },
+        accept: [r('git reflog( show)?( \\S+)*'), r('git log -g( \\S+)*')],
+        out: (c) => GIT_REFLOG(c.step >= 3),
+      },
+      {
+        goal: { es: 'Devuelve la rama a ese commit.', en: 'Move the branch back to that commit.' },
+        hint: { es: 'git reset --hard b5f8a21   (o HEAD@{1})', en: 'git reset --hard b5f8a21   (or HEAD@{1})' },
+        accept: [r('git reset --hard (b5f8a21\\w*|HEAD@\\{1\\})')],
+        out: 'HEAD is now at b5f8a21 Payments: retry on timeout',
+      },
+      {
+        goal: { es: 'Comprueba que los tres commits han vuelto.', en: 'Check that the three commits are back.' },
+        hint: { es: 'git log --oneline', en: 'git log --oneline' },
+        accept: [r('git log( \\S+)*')],
+        out: GIT_LOG(true),
+      },
+    ],
+    commands: [
+      {
+        re: /^git reset --hard (9d02c7e|63aa4f0|HEAD@\{[23]\})\w*$/,
+        out: {
+          es: '(simulado) Ese commit es anterior: perderías «Payments: retry on timeout». Usa el más reciente, b5f8a21.',
+          en: '(simulated) That commit is older: you would lose "Payments: retry on timeout". Use the newest one, b5f8a21.',
+        },
+      },
+      { re: /^git status$/, out: 'On branch main\nnothing to commit, working tree clean' },
+      {
+        re: /^git (checkout -b|switch -c|branch) \S+ (b5f8a21\w*|HEAD@\{1\})$/,
+        out: {
+          es: '(simulado) También rescataría los commits en otra rama. Aquí queremos devolver main a su sitio: git reset --hard b5f8a21',
+          en: '(simulated) That would also rescue the commits on another branch. Here we want main back where it was: git reset --hard b5f8a21',
+        },
+      },
+      {
+        re: /^git push( .*)?$/,
+        out: (c) =>
+          c.step >= 3
+            ? 'To github.com:querypulse/api.git\n   4e1d2c9..b5f8a21  main -> main'
+            : { es: '(simulado) Primero recupera los commits.', en: '(simulated) Recover the commits first.' }[c.lang] ?? '',
+      },
+      { re: /^git (branch|branch -a)$/, out: '* main' },
+    ],
+    solution: ['git log --oneline', 'git reflog', 'git reset --hard b5f8a21', 'git log --oneline'],
   },
 ];

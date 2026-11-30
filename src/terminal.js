@@ -24,7 +24,7 @@ const MSG = {
 
 // Real commands we recognise but that no scenario step needs.
 const KNOWN = new Set(
-  'apt awk cp curl df docker du find free grep head htop journalctl kill killall less lsof mkdir mv nano netstat nginx ping pkill ps rm sed service ss sudo systemctl tail top touch truncate uptime vi vim wc chmod chown ls cat'.split(' '),
+  'apt awk cp curl df docker du env git printenv find free grep head htop journalctl kill killall less lsof mkdir mv nano netstat nginx ping pkill ps rm sed service ss sudo systemctl tail top touch truncate uptime vi vim wc chmod chown ls cat'.split(' '),
 );
 
 function resolvePath(cwd, p) {
